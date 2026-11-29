@@ -33,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.cappucare.config.EstadoApp
 import com.example.cappucare.navigation.NavGraph
 import com.example.cappucare.navigation.Screen
 import com.example.cappucare.navigation.pantallasNavegacionInferior
@@ -41,24 +42,40 @@ import com.example.cappucare.ui.utils.NotificacionHelper
 import com.example.cappucare.ui.utils.SincronizacionFondoWorker
 import com.example.cappucare.ui.viewmodel.CappucareViewModel
 
+import androidx.activity.viewModels
+
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: CappucareViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             CappucareTheme {
-                MainAppScreen()
+                MainAppScreen(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        EstadoApp.enPrimerPlano = true
+        viewModel.enPrimerPlano.value = true
+    }
+
+    override fun onStop() {
+        viewModel.enPrimerPlano.value = false
+        EstadoApp.enPrimerPlano = false
+        super.onStop()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppScreen() {
+fun MainAppScreen(viewModel: CappucareViewModel = viewModel()) {
     val context = LocalContext.current
     val navController = rememberNavController()
-    val viewModel: CappucareViewModel = viewModel()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
@@ -72,7 +89,6 @@ fun MainAppScreen() {
     LaunchedEffect(Unit) {
         NotificacionHelper.crearCanalNotificaciones(context)
         SincronizacionFondoWorker.programarSincronizacionFondo(context)
-        SincronizacionFondoWorker.programarSincronizacionInmediataFondo(context)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val hasPermission = ContextCompat.checkSelfPermission(

@@ -45,7 +45,9 @@ fun NavGraph(
             PantallaCatalogo(
                 viewModel = viewModel,
                 onProductClick = { productId ->
-                    navController.navigate(Screen.DetalleProducto.crearRuta(productId))
+                    navController.navigate(Screen.DetalleProducto.crearRuta(productId)) {
+                        launchSingleTop = true
+                    }
                 },
                 onAddProductClick = {
                     navController.navigate(Screen.AgregarProducto.route)
@@ -61,7 +63,9 @@ fun NavGraph(
             PantallaAlertas(
                 viewModel = viewModel,
                 onProductClick = { productId ->
-                    navController.navigate(Screen.DetalleProducto.crearRuta(productId))
+                    navController.navigate(Screen.DetalleProducto.crearRuta(productId)) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -97,7 +101,9 @@ fun NavGraph(
                     navController.navigate(Screen.EditarProducto.crearRuta(id))
                 },
                 onRegisterMovementClick = { id, tipo ->
-                    navController.navigate(Screen.RegistrarMovimiento.crearRuta(id, tipo))
+                    navController.navigate(Screen.RegistrarMovimiento.crearRuta(id, tipo)) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }

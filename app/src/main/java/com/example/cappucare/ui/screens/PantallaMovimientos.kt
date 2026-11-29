@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cappucare.data.model.Movimiento
 import com.example.cappucare.data.model.TipoMovimiento
+import com.example.cappucare.data.model.Usuario
 import com.example.cappucare.ui.viewmodel.CappucareViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -31,18 +32,7 @@ fun PantallaMovimientos(
     val esAdmin by viewModel.esAdmin.collectAsState()
 
     val movimientosVisibles = remember(todosLosMovimientos, usuarioActual, esAdmin) {
-        if (esAdmin) {
-            todosLosMovimientos
-        } else {
-            val user = usuarioActual
-            if (user == null) emptyList()
-            else {
-                todosLosMovimientos.filter { m ->
-                    m.usuarioResponsable.contains(user.username, ignoreCase = true) ||
-                    m.usuarioResponsable.contains(user.nombreCompleto, ignoreCase = true)
-                }
-            }
-        }
+        filtrarMovimientosVisibles(todosLosMovimientos, usuarioActual, esAdmin)
     }
 
     Column(
@@ -160,5 +150,24 @@ fun TarjetaMovimiento(movement: Movimiento) {
                 )
             }
         }
+    }
+}
+
+internal fun filtrarMovimientosVisibles(
+    movimientos: List<Movimiento>,
+    usuario: Usuario?,
+    esAdmin: Boolean
+): List<Movimiento> {
+    if (esAdmin) return movimientos
+    if (usuario == null) return emptyList()
+
+    val identidades = listOf(
+        usuario.username,
+        usuario.nombreCompleto,
+        usuario.nombreCompleto.substringBefore("(")
+    ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    return movimientos.filter { m ->
+        identidades.any { m.usuarioResponsable.contains(it, ignoreCase = true) }
     }
 }

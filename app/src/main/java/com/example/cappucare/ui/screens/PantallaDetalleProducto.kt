@@ -43,7 +43,11 @@ fun PantallaDetalleProducto(
     val todosLosProductos by viewModel.todosLosProductos.collectAsState()
     val esAdmin by viewModel.esAdmin.collectAsState()
     val movimientosFlow = remember(productId) { viewModel.obtenerMovimientosPorProducto(productId) }
-    val productMovements by movimientosFlow.collectAsState(initial = emptyList())
+    val movimientosDelProducto by movimientosFlow.collectAsState(initial = emptyList())
+    val usuarioActual by viewModel.usuarioActual.collectAsState()
+    val productMovements = remember(movimientosDelProducto, usuarioActual, esAdmin) {
+        filtrarMovimientosVisibles(movimientosDelProducto, usuarioActual, esAdmin)
+    }
 
     val infiniteTransition = rememberInfiniteTransition(label = "DetailBadgePulse")
     val pulseScale by infiniteTransition.animateFloat(

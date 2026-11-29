@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.cappucare.BuildConfig
 import com.example.cappucare.ui.utils.ValidadoresHelper
 import com.example.cappucare.ui.viewmodel.CappucareViewModel
 
@@ -65,47 +66,49 @@ fun PantallaLogin(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                text = "Acceso Rápido de Prueba (Semilla):",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            if (BuildConfig.DEBUG) {
+                Text(
+                    text = "Acceso Rápido de Prueba (Semilla):",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                SuggestionChip(
-                    onClick = {
-                        username = "admin"
-                        password = "admin123"
-                        errorMensaje = null
-                    },
-                    label = { Text("Admin 🛡️", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f)
-                )
-                SuggestionChip(
-                    onClick = {
-                        username = "trabajador1"
-                        password = "work123"
-                        errorMensaje = null
-                    },
-                    label = { Text("Bodega 👨‍⚕️", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f)
-                )
-                SuggestionChip(
-                    onClick = {
-                        username = "trabajador2"
-                        password = "work123"
-                        errorMensaje = null
-                    },
-                    label = { Text("Enfermería 👩‍⚕️", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SuggestionChip(
+                        onClick = {
+                            username = "admin"
+                            password = "admin123"
+                            errorMensaje = null
+                        },
+                        label = { Text("Admin 🛡️", style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SuggestionChip(
+                        onClick = {
+                            username = "trabajador1"
+                            password = "work123"
+                            errorMensaje = null
+                        },
+                        label = { Text("Bodega 👨‍⚕️", style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SuggestionChip(
+                        onClick = {
+                            username = "trabajador2"
+                            password = "work123"
+                            errorMensaje = null
+                        },
+                        label = { Text("Enfermería 👩‍⚕️", style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
 
             OutlinedTextField(
                 value = username,

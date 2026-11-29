@@ -8,11 +8,19 @@ import com.example.cappucare.data.local.SesionManager
 import com.example.cappucare.data.model.*
 import com.example.cappucare.data.remote.ClienteRetrofit
 import com.example.cappucare.data.repository.CappucareRepository
+import com.example.cappucare.data.repository.CredencialesRechazadasException
+import com.example.cappucare.data.repository.SesionExpiradaException
 import com.example.cappucare.ui.utils.InfoClimaDia
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private const val INTERVALO_SYNC_MS = 4_000L
+private const val INTERVALO_SYNC_MAX_MS = 60_000L
+private const val INTERVALO_CLIMA_MS = 15 * 60 * 1_000L
 
 class CappucareViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -25,6 +33,10 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = sesionManager.obtenerUsuarioActual()?.rol == RolUsuario.ADMIN
     )
+
+    val enPrimerPlano = MutableStateFlow(true)
+    val mensajeSesion = MutableStateFlow<String?>(null)
+    val errorSincronizacion = MutableStateFlow<String?>(null)
 
     val todosLosProductos: StateFlow<List<Producto>>
     val productosStockBajo: StateFlow<List<Producto>>
@@ -42,7 +54,7 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         val database = AppDatabase.getDatabase(application)
-        repository = CappucareRepository(database.productoDao(), database.movimientoDao())
+        repository = CappucareRepository(database)
 
         todosLosProductos = repository.todosLosProductos.stateIn(
             scope = viewModelScope,
@@ -77,19 +89,51 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptyList()
         )
 
+        ClienteRetrofit.inicializar(application)
         actualizarCantidadPendientes()
-        cargarClimaActual()
-
-        ClienteRetrofit.tokenJwtSupplier = { sesionManager.obtenerTokenJwt() }
-
         iniciarAutoRefrescoEnVivo()
     }
 
     private fun iniciarAutoRefrescoEnVivo() {
         viewModelScope.launch {
-            while (isActive) {
-                sincronizarConBackend()
-                delay(4000)
+            usuarioActual.collectLatest { usuario ->
+                if (usuario == null) {
+                    estadoSincronizacion.value = "Sesión cerrada"
+                    return@collectLatest
+                }
+
+                var espera = INTERVALO_SYNC_MS
+                while (true) {
+                    if (!enPrimerPlano.value) {
+                        delay(INTERVALO_SYNC_MS)
+                        continue
+                    }
+
+                    val exito = try {
+                        sincronizarConBackend()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        errorSincronizacion.value = e.localizedMessage ?: "Error de sincronización"
+                        estadoSincronizacion.value = "Sin conexión: ${e.localizedMessage ?: "error"}"
+                        false
+                    }
+
+                    espera = if (exito) INTERVALO_SYNC_MS else (espera * 2).coerceAtMost(INTERVALO_SYNC_MAX_MS)
+                    delay(espera)
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            usuarioActual.collectLatest { usuario ->
+                if (usuario == null) return@collectLatest
+                while (true) {
+                    if (enPrimerPlano.value) {
+                        infoClimaDia.value = repository.obtenerClimaYFecha()
+                    }
+                    delay(INTERVALO_CLIMA_MS)
+                }
             }
         }
     }
@@ -101,31 +145,45 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
-            val resRemote = repository.loginRemote(username, pass)
-            resRemote.onSuccess { resp ->
+            val resultado = repository.loginRemote(username, pass)
+
+            if (resultado.isSuccess) {
+                val resp = resultado.getOrThrow()
                 val rol = try {
                     RolUsuario.valueOf(resp.rol.uppercase())
-                } catch (_: Exception) {
+                } catch (_: IllegalArgumentException) {
                     RolUsuario.TRABAJADOR
                 }
-                val u = Usuario(
+                val usuario = Usuario(
                     username = resp.username,
                     nombreCompleto = resp.nombreCompleto ?: resp.username,
                     rol = rol,
                     token = resp.token
                 )
-                sesionManager.guardarSesion(u)
-                usuarioActual.value = u
+                sesionManager.guardarSesion(usuario)
+                usuarioActual.value = usuario
+                mensajeSesion.value = null
                 onSuccess()
-            }.onFailure {
-                val fallbackUser = sesionManager.validarLoginOffline(username, pass)
-                if (fallbackUser != null) {
-                    sesionManager.guardarSesion(fallbackUser)
-                    usuarioActual.value = fallbackUser
-                    onSuccess()
-                } else {
+                return@launch
+            }
+
+            when (resultado.exceptionOrNull()) {
+                is CredencialesRechazadasException ->
                     onError("Credenciales incorrectas. Revisa tu usuario y contraseña.")
+
+                is IOException -> {
+                    val fallback = sesionManager.validarLoginOffline(username, pass)
+                    if (fallback != null) {
+                        sesionManager.guardarSesion(fallback)
+                        usuarioActual.value = fallback
+                        mensajeSesion.value = null
+                        onSuccess()
+                    } else {
+                        onError("No hay conexión con el servidor. Verifica tu internet e inténtalo de nuevo.")
+                    }
                 }
+
+                else -> onError("El servidor no pudo procesar el inicio de sesión. Inténtalo más tarde.")
             }
         }
     }
@@ -133,7 +191,14 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
     fun cerrarSesion(onLogout: () -> Unit) {
         sesionManager.cerrarSesion()
         usuarioActual.value = null
+        mensajeSesion.value = null
         onLogout()
+    }
+
+    fun cerrarSesionPorExpiracion() {
+        sesionManager.cerrarSesion()
+        usuarioActual.value = null
+        mensajeSesion.value = "Tu sesión ha expirado. Por favor, vuelve a iniciar sesión."
     }
 
     fun cargarClimaActual() {
@@ -163,6 +228,7 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
+            if (!esAdmin.value) return@launch
             val producto = Producto(
                 id = id.trim(),
                 nombre = nombre.trim(),
@@ -179,33 +245,54 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private val registrandoMovimiento = AtomicBoolean(false)
+
     fun registrarMovimiento(
         productoId: String,
         productoNombre: String,
         tipo: TipoMovimiento,
         cantidad: Int,
         motivo: String,
-        usuarioResponsable: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
-        viewModelScope.launch {
-            val movimiento = Movimiento(
-                productoId = productoId,
-                productoNombre = productoNombre,
-                tipo = tipo,
-                cantidad = cantidad,
-                motivo = motivo.trim(),
-                fechaHora = System.currentTimeMillis(),
-                usuarioResponsable = usuarioResponsable.trim()
-            )
+        val responsable = usuarioActual.value?.nombreCompleto ?: usuarioActual.value?.username
+        if (responsable.isNullOrBlank()) {
+            onError("No hay una sesión activa. Inicia sesión nuevamente.")
+            return
+        }
 
-            val resultado = repository.registrarMovimiento(movimiento)
-            actualizarCantidadPendientes()
-            resultado.onSuccess {
-                onSuccess()
-            }.onFailure { err ->
-                onError(err.message ?: "No fue posible realizar la operación.")
+        if (!registrandoMovimiento.compareAndSet(false, true)) {
+            onError("Ya hay un registro en curso. Espera un momento.")
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val movimiento = Movimiento(
+                    productoId = productoId,
+                    productoNombre = productoNombre,
+                    tipo = tipo,
+                    cantidad = cantidad,
+                    motivo = motivo.trim(),
+                    fechaHora = System.currentTimeMillis(),
+                    usuarioResponsable = responsable.trim()
+                )
+
+                val resultado = repository.registrarMovimiento(movimiento)
+                actualizarCantidadPendientes()
+                resultado.onSuccess {
+                    onSuccess()
+                }.onFailure { err ->
+                    if (err is SesionExpiradaException) {
+                        cerrarSesionPorExpiracion()
+                        onError("Tu sesión expiró. Inicia sesión nuevamente.")
+                    } else {
+                        onError(err.message ?: "No fue posible realizar la operación.")
+                    }
+                }
+            } finally {
+                registrandoMovimiento.set(false)
             }
         }
     }
@@ -216,26 +303,26 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun sincronizarConBackend() {
-        viewModelScope.launch {
-            estadoSincronizacion.value = "Sincronizando..."
-            val subidos = repository.sincronizarMovimientosPendientes()
-            val resDescarga = repository.descargarProductosDeApi()
+    private suspend fun sincronizarConBackend(): Boolean {
+        estadoSincronizacion.value = "Sincronizando..."
+        val subidos = repository.sincronizarMovimientosPendientes()
+        val descarga = repository.descargarProductosDeApi()
+        val exito = descarga.isSuccess
 
-            resDescarga.onSuccess { total ->
-                estadoSincronizacion.value = "Éxito ($subidos subidos, $total descargados)"
-                repository.verificarYNotificarStockBajo(getApplication())
-            }.onFailure { err ->
-                estadoSincronizacion.value = "Sin conexión: ${err.localizedMessage}"
-                repository.verificarYNotificarStockBajo(getApplication())
-            }
-            actualizarCantidadPendientes()
-            cargarClimaActual()
+        estadoSincronizacion.value = if (exito) {
+            "Éxito ($subidos subidos, ${descarga.getOrDefault(0)} descargados)"
+        } else {
+            "Sin conexión: ${descarga.exceptionOrNull()?.localizedMessage ?: "error desconocido"}"
         }
+
+        repository.marcarStockBajoComoVisto(getApplication())
+        cantidadPendientes.value = repository.obtenerCantidadPendientes()
+        return exito
     }
 
     fun eliminarProducto(producto: Producto, onSuccess: () -> Unit) {
         viewModelScope.launch {
+            if (!esAdmin.value) return@launch
             repository.eliminarProducto(producto)
             onSuccess()
         }

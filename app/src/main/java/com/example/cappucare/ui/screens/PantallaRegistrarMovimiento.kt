@@ -61,6 +61,7 @@ fun PantallaRegistrarMovimiento(
     var generalError by remember { mutableStateOf<String?>(null) }
 
     var showSuccessDialog by remember { mutableStateOf(false) }
+    var estaEnviando by remember { mutableStateOf(false) }
 
     val todosLosProductos by viewModel.todosLosProductos.collectAsState()
 
@@ -265,13 +266,11 @@ fun PantallaRegistrarMovimiento(
 
                 Button(
                     onClick = {
+                        if (estaEnviando) return@Button
                         if (validarFormulario()) {
+                            estaEnviando = true
+                            generalError = null
                             val cantidadVal = cantidadText.toInt()
-                            val nuevoStockCalculado = if (tipo == TipoMovimiento.INGRESO) {
-                                currentProduct.cantidadDisponible + cantidadVal
-                            } else {
-                                currentProduct.cantidadDisponible - cantidadVal
-                            }
 
                             viewModel.registrarMovimiento(
                                 productoId = currentProduct.id,
@@ -279,31 +278,41 @@ fun PantallaRegistrarMovimiento(
                                 tipo = tipo,
                                 cantidad = cantidadVal,
                                 motivo = motivo,
-                                usuarioResponsable = usuarioResponsable,
                                 onSuccess = {
                                     VibradorHelper.vibrarSuave(context)
-                                    if (nuevoStockCalculado <= currentProduct.stockMinimo) {
-                                        NotificacionHelper.enviarNotificacionStockBajo(
-                                            context = context,
-                                            nombreProducto = currentProduct.nombre,
-                                            stockActual = nuevoStockCalculado
-                                        )
-                                    }
                                     showSuccessDialog = true
                                 },
-                                onError = { msg -> generalError = msg }
+                                onError = { msg ->
+                                    estaEnviando = false
+                                    generalError = msg
+                                }
                             )
                         }
                     },
+                    enabled = !estaEnviando,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = buttonColor,
+                        disabledContainerColor = buttonColor.copy(alpha = 0.6f),
+                        disabledContentColor = Color.White
+                    ),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Filled.Check, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Confirmar Movimiento", fontWeight = FontWeight.Bold)
+                    if (estaEnviando) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Registrando...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Filled.Check, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Confirmar Movimiento", fontWeight = FontWeight.Bold)
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
