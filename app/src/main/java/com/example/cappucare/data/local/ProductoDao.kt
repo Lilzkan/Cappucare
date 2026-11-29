@@ -21,6 +21,12 @@ interface ProductoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarProducto(producto: Producto)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarProductos(productos: List<Producto>)
+
+    @Query("UPDATE productos SET cantidadDisponible = cantidadDisponible + :delta, version = version + 1 WHERE id = :id")
+    suspend fun ajustarStock(id: String, delta: Int)
+
     @Update
     suspend fun actualizarProducto(producto: Producto)
 

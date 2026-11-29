@@ -2,6 +2,7 @@ package com.example.cappucare.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.cappucare.BuildConfig
 import com.example.cappucare.data.model.RolUsuario
 import com.example.cappucare.data.model.Usuario
 
@@ -16,12 +17,15 @@ class SesionManager(context: Context) {
         private const val KEY_ROL = "key_rol"
         private const val KEY_TOKEN = "key_token"
 
-        // Usuarios Semilla para Fallback Offline
-        val USUARIOS_SEMILLA = listOf(
-            Triple("admin", "admin123", Usuario("admin", "Administrador Principal", RolUsuario.ADMIN, "token_admin_mock")),
-            Triple("trabajador1", "work123", Usuario("trabajador1", "Juan Pérez (Bodega)", RolUsuario.TRABAJADOR, "token_work1_mock")),
-            Triple("trabajador2", "work123", Usuario("trabajador2", "Paz Morales (Enfermería)", RolUsuario.TRABAJADOR, "token_work2_mock"))
-        )
+        val USUARIOS_SEMILLA: List<Triple<String, String, Usuario>> = if (BuildConfig.DEBUG) {
+            listOf(
+                Triple("admin", "admin123", Usuario("admin", "Administrador Principal", RolUsuario.ADMIN, "token_admin_mock")),
+                Triple("trabajador1", "work123", Usuario("trabajador1", "Juan Pérez (Bodega)", RolUsuario.TRABAJADOR, "token_work1_mock")),
+                Triple("trabajador2", "work123", Usuario("trabajador2", "Paz Morales (Enfermería)", RolUsuario.TRABAJADOR, "token_work2_mock"))
+            )
+        } else {
+            emptyList()
+        }
     }
 
     fun guardarSesion(usuario: Usuario) {
@@ -62,6 +66,7 @@ class SesionManager(context: Context) {
     }
 
     fun validarLoginOffline(user: String, pass: String): Usuario? {
+        if (!BuildConfig.DEBUG) return null
         val encontrado = USUARIOS_SEMILLA.find {
             it.first.equals(user.trim(), ignoreCase = true) && it.second == pass.trim()
         }

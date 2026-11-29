@@ -26,16 +26,15 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "cappucare_database"
                 )
                     .fallbackToDestructiveMigration()
-                    .addCallback(AppDatabaseCallback(context))
+                    .addCallback(AppDatabaseCallback(context.applicationContext))
                     .build()
-                INSTANCE = instance
-                instance
+                    .also { INSTANCE = it }
             }
         }
 
