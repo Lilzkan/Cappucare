@@ -1,6 +1,8 @@
 package com.example.cappucare.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.example.cappucare.data.local.AppDatabase
 import com.example.cappucare.data.local.MovimientoDao
 import com.example.cappucare.data.local.ProductoDao
 import com.example.cappucare.data.model.Movimiento
@@ -13,17 +15,33 @@ import com.example.cappucare.data.remote.LoginResponse
 import com.example.cappucare.ui.utils.ClimaHelper
 import com.example.cappucare.ui.utils.InfoClimaDia
 import com.example.cappucare.ui.utils.NotificacionHelper
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+class CredencialesRechazadasException(val codigoHttp: Int) :
+    Exception("Credenciales rechazadas por el servidor (HTTP $codigoHttp)")
+
+class ErrorServidorException(val codigoHttp: Int) :
+    Exception("El servidor respondió HTTP $codigoHttp")
+
+class SesionExpiradaException : Exception("La sesión ha expirado")
+
 class CappucareRepository(
     private val productoDao: ProductoDao,
-    private val movimientoDao: MovimientoDao
+    private val movimientoDao: MovimientoDao,
+    private val db: AppDatabase? = null
 ) {
-    private val mutexRed = Mutex()
+    constructor(db: AppDatabase) : this(db.productoDao(), db.movimientoDao(), db)
+
+    private companion object {
+        val mutexRed = Mutex()
+    }
+
     val todosLosProductos: Flow<List<Producto>> = productoDao.obtenerTodosLosProductos()
     val productosStockBajo: Flow<List<Producto>> = productoDao.obtenerProductosStockBajo()
     val todosLosMovimientos: Flow<List<Movimiento>> = movimientoDao.obtenerTodosLosMovimientos()
@@ -67,6 +85,8 @@ class CappucareRepository(
                 } else {
                     Result.failure(Exception("El servidor rechazó la venta: El stock fue actualizado o consumido por otro dispositivo."))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 Result.failure(Exception("Requerida conexión a internet para realizar ventas en tiempo real y evitar descuadres de stock."))
             }
@@ -79,6 +99,8 @@ class CappucareRepository(
             try {
                 val response = ClienteRetrofit.servicioApi.enviarMovimientoRemote(movimiento)
                 fueEnviado = response.isSuccessful
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 fueEnviado = false
             }
@@ -100,8 +122,13 @@ class CappucareRepository(
                         movimientoDao.marcarComoSincronizado(mov.id)
                         exitosos++
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: IOException) {
+                    // Sin red: no tiene sentido intentar el resto en este ciclo.
+                    break
                 } catch (_: Exception) {
-                    // Sigue estando offline
+                    // Error no relacionado con la red: se reintenta en el próximo ciclo.
                 }
             }
             exitosos
@@ -111,10 +138,24 @@ class CappucareRepository(
     suspend fun descargarProductosDeApi(): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val remotos = ClienteRetrofit.servicioApi.obtenerProductosRemote()
-            for (prod in remotos) {
-                productoDao.insertarProducto(prod)
+            if (db != null) {
+                db.withTransaction {
+                    for (prod in remotos) {
+                        productoDao.insertarProducto(prod)
+                    }
+                    val deltas = movimientoDao.obtenerDeltasPendientes()
+                    for (d in deltas) {
+                        productoDao.ajustarStock(d.productoId, d.delta)
+                    }
+                }
+            } else {
+                for (prod in remotos) {
+                    productoDao.insertarProducto(prod)
+                }
             }
             Result.success(remotos.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -122,23 +163,29 @@ class CappucareRepository(
 
     suspend fun verificarYNotificarStockBajo(context: Context) = withContext(Dispatchers.IO) {
         val criticos = productoDao.obtenerProductosStockBajoDirecto()
-        if (criticos.isNotEmpty()) {
-            NotificacionHelper.enviarNotificacionResumenStockBajo(context, criticos)
-        }
+        NotificacionHelper.enviarNotificacionResumenStockBajo(context, criticos)
+    }
+
+    suspend fun marcarStockBajoComoVisto(context: Context) = withContext(Dispatchers.IO) {
+        NotificacionHelper.marcarComoVisto(context, productoDao.obtenerProductosStockBajoDirecto())
     }
 
     suspend fun obtenerCantidadPendientes(): Int = withContext(Dispatchers.IO) {
         movimientoDao.obtenerMovimientosNoSincronizados().size
     }
+
     suspend fun loginRemote(username: String, pass: String): Result<LoginResponse> = withContext(Dispatchers.IO) {
         try {
-            val req = LoginRequest(username, pass)
-            val resp = ClienteRetrofit.servicioApi.loginRemote(req)
-            if (resp.isSuccessful && resp.body() != null) {
-                Result.success(resp.body()!!)
-            } else {
-                Result.failure(Exception("Credenciales inválidas"))
+            val resp = ClienteRetrofit.servicioApi.loginRemote(LoginRequest(username, pass))
+            val body = resp.body()
+            when {
+                resp.isSuccessful && body != null -> Result.success(body)
+                resp.code() == 401 || resp.code() == 403 ->
+                    Result.failure<LoginResponse>(CredencialesRechazadasException(resp.code()))
+                else -> Result.failure<LoginResponse>(ErrorServidorException(resp.code()))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -162,6 +209,8 @@ class CappucareRepository(
                 iconoClima = icono,
                 momentoDia = momento
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             InfoClimaDia(
                 nombreDia = nombreDia,
