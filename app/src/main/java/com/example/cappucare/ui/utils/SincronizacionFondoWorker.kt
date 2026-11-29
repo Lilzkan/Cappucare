@@ -3,8 +3,12 @@ package com.example.cappucare.ui.utils
 import android.content.Context
 import androidx.work.*
 import com.example.cappucare.data.local.AppDatabase
+import com.example.cappucare.data.local.SesionManager
 import com.example.cappucare.data.remote.ClienteRetrofit
+import com.example.cappucare.data.repository.CappucareRepository
+import com.example.cappucare.data.repository.CredencialesRechazadasException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 class SincronizacionFondoWorker(
     appContext: Context,
@@ -12,21 +16,33 @@ class SincronizacionFondoWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        ClienteRetrofit.inicializar(applicationContext)
+
+        // Sin sesión no hay nada que sincronizar (y evitamos reintentos infinitos con 401).
+        if (SesionManager(applicationContext).obtenerTokenJwt().isNullOrEmpty()) {
+            return Result.success()
+        }
+
         return try {
-            val database = AppDatabase.getDatabase(applicationContext)
-            val productoDao = database.productoDao()
+            val db = AppDatabase.getDatabase(applicationContext)
+            val repository = CappucareRepository(db)
 
-            val productosRemotos = ClienteRetrofit.servicioApi.obtenerProductosRemote()
-            for (p in productosRemotos) {
-                productoDao.insertarProducto(p)
+            repository.sincronizarMovimientosPendientes()
+            val descarga = repository.descargarProductosDeApi()
+
+            if (descarga.isFailure) {
+                val err = descarga.exceptionOrNull()
+                if (err is CredencialesRechazadasException) {
+                    Result.failure()
+                } else {
+                    Result.retry()
+                }
+            } else {
+                repository.verificarYNotificarStockBajo(applicationContext)
+                Result.success()
             }
-
-            val criticos = productoDao.obtenerProductosStockBajoDirecto()
-            if (criticos.isNotEmpty()) {
-                NotificacionHelper.enviarNotificacionResumenStockBajo(applicationContext, criticos)
-            }
-
-            Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             Result.retry()
         }
