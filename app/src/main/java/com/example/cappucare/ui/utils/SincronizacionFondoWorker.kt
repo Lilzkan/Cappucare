@@ -7,6 +7,7 @@ import com.example.cappucare.data.local.SesionManager
 import com.example.cappucare.data.remote.ClienteRetrofit
 import com.example.cappucare.data.repository.CappucareRepository
 import com.example.cappucare.data.repository.CredencialesRechazadasException
+import com.example.cappucare.data.repository.SesionExpiradaException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -32,7 +33,7 @@ class SincronizacionFondoWorker(
 
             if (descarga.isFailure) {
                 val err = descarga.exceptionOrNull()
-                if (err is CredencialesRechazadasException) {
+                if (err is CredencialesRechazadasException || err is SesionExpiradaException) {
                     Result.failure()
                 } else {
                     Result.retry()
@@ -43,6 +44,8 @@ class SincronizacionFondoWorker(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: SesionExpiradaException) {
+            Result.failure()
         } catch (_: Exception) {
             Result.retry()
         }

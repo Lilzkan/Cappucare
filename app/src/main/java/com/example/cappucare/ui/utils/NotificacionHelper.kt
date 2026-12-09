@@ -30,24 +30,7 @@ object NotificacionHelper {
         }
     }
 
-    fun enviarNotificacionStockBajo(context: Context, nombreProducto: String, stockActual: Int) {
-        try {
-            crearCanalNotificaciones(context)
 
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Alerta de Stock Crítico - Cappucare")
-                .setContentText("El insumo '$nombreProducto' alcanzó nivel bajo (Quedan: $stockActual unidades).")
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setOnlyAlertOnce(true)
-                .setAutoCancel(true)
-                .build()
-
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.notify(nombreProducto.hashCode(), notification)
-        } catch (_: Exception) {
-        }
-    }
 
     @Synchronized
     fun enviarNotificacionResumenStockBajo(context: Context, productosCriticos: List<Producto>) {

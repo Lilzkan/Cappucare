@@ -12,6 +12,9 @@ interface ProductoDao {
     @Query("SELECT * FROM productos WHERE id = :id")
     suspend fun obtenerProductoPorId(id: String): Producto?
 
+    @Query("SELECT COUNT(*) FROM productos")
+    suspend fun contarProductos(): Int
+
     @Query("SELECT * FROM productos WHERE cantidadDisponible <= stockMinimo ORDER BY cantidadDisponible ASC")
     fun obtenerProductosStockBajo(): Flow<List<Producto>>
 

@@ -8,20 +8,21 @@ import com.example.cappucare.data.model.Usuario
 
 class SesionManager(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("cappucare_session_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("cappucare_session_prefs", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_USERNAME = "key_username"
         private const val KEY_NOMBRE = "key_nombre"
         private const val KEY_ROL = "key_rol"
-        private const val KEY_TOKEN = "key_token"
 
+        // Credenciales de respaldo para desarrollo sin red. Coinciden con el
+        // perfil `local` del backend (application-local.properties).
         val USUARIOS_SEMILLA: List<Triple<String, String, Usuario>> = if (BuildConfig.DEBUG) {
             listOf(
                 Triple("admin", "admin123", Usuario("admin", "Administrador Principal", RolUsuario.ADMIN, "token_admin_mock")),
-                Triple("trabajador1", "work123", Usuario("trabajador1", "Juan Pérez (Bodega)", RolUsuario.TRABAJADOR, "token_work1_mock")),
-                Triple("trabajador2", "work123", Usuario("trabajador2", "Paz Morales (Enfermería)", RolUsuario.TRABAJADOR, "token_work2_mock"))
+                Triple("trabajador", "trabajador123", Usuario("trabajador", "Juan Pérez (Bodega)", RolUsuario.TRABAJADOR, "token_work_mock"))
             )
         } else {
             emptyList()
@@ -29,11 +30,11 @@ class SesionManager(context: Context) {
     }
 
     fun guardarSesion(usuario: Usuario) {
+        CifradoToken.guardarToken(appContext, usuario.token)
         prefs.edit()
             .putString(KEY_USERNAME, usuario.username)
             .putString(KEY_NOMBRE, usuario.nombreCompleto)
             .putString(KEY_ROL, usuario.rol.name)
-            .putString(KEY_TOKEN, usuario.token)
             .apply()
     }
 
@@ -41,7 +42,9 @@ class SesionManager(context: Context) {
         val username = prefs.getString(KEY_USERNAME, null) ?: return null
         val nombre = prefs.getString(KEY_NOMBRE, "Usuario Cappucare") ?: "Usuario Cappucare"
         val rolStr = prefs.getString(KEY_ROL, RolUsuario.TRABAJADOR.name) ?: RolUsuario.TRABAJADOR.name
-        val token = prefs.getString(KEY_TOKEN, null)
+        // Sin token no hay sesión válida: se evita mostrar la app como
+        // autenticada y disparar peticiones que el backend rechazará con 401.
+        val token = CifradoToken.obtenerToken(appContext) ?: return null
 
         val rol = try {
             RolUsuario.valueOf(rolStr)
@@ -58,10 +61,11 @@ class SesionManager(context: Context) {
     }
 
     fun obtenerTokenJwt(): String? {
-        return prefs.getString(KEY_TOKEN, null)
+        return CifradoToken.obtenerToken(appContext)
     }
 
     fun cerrarSesion() {
+        CifradoToken.borrarToken(appContext)
         prefs.edit().clear().apply()
     }
 

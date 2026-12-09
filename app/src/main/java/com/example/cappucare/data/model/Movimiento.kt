@@ -12,5 +12,7 @@ data class Movimiento(
     val motivo: String,
     val fechaHora: Long = System.currentTimeMillis(),
     val usuarioResponsable: String,
+    /** UUID de idempotencia que espera el backend al registrar movimientos. */
+    val clienteUuid: String? = null,
     val sincronizado: Boolean = true
 )

@@ -47,18 +47,22 @@ fun PantallaFormularioProducto(
     val isEditing = !productIdToEdit.isNullOrEmpty()
     val todosLosProductos by viewModel.todosLosProductos.collectAsState()
 
+    // Se hidrata una sola vez, cuando el producto ya está disponible. Así el
+    // polling del catálogo no pisa lo que el usuario está escribiendo.
+    var rehidratado by remember(productIdToEdit) { mutableStateOf(false) }
     LaunchedEffect(productIdToEdit, todosLosProductos) {
-        if (isEditing) {
+        if (isEditing && !rehidratado) {
             val existing = todosLosProductos.find { it.id == productIdToEdit }
             existing?.let { p ->
                 id = p.id
                 nombre = p.nombre
-                descripcion = p.descripcion
+                descripcion = p.descripcion.orEmpty()
                 categoria = p.categoria
                 cantidadDisponibleText = p.cantidadDisponible.toString()
                 unidadMedida = p.unidadMedida
                 stockMinimoText = p.stockMinimo.toString()
                 ubicacion = p.ubicacion
+                rehidratado = true
             }
         }
     }
@@ -192,7 +196,8 @@ fun PantallaFormularioProducto(
                         cantidadDisponibleText = it
                         if (cantidadError != null) cantidadError = null
                     },
-                    label = { Text("Stock Inicial *") },
+                    label = { Text(if (isEditing) "Stock Actual (no editable)" else "Stock Inicial *") },
+                    enabled = !isEditing,
                     isError = cantidadError != null,
                     supportingText = cantidadError?.let { { Text(it) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

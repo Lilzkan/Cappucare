@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 data class Producto(
     @PrimaryKey val id: String,
     val nombre: String,
-    val descripcion: String,
+    val descripcion: String?,
     val categoria: Categoria,
     val cantidadDisponible: Int,
     val unidadMedida: String,

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cappucare.data.model.Categoria
 import com.example.cappucare.data.model.Producto
+import com.example.cappucare.ui.components.BarraEstadoSync
 import com.example.cappucare.ui.components.TarjetaClimaDia
 import com.example.cappucare.ui.theme.AlertTerracotta
 import com.example.cappucare.ui.theme.SafeGreen
@@ -41,6 +42,8 @@ fun PantallaCatalogo(
     val productosFiltrados by viewModel.productosFiltrados.collectAsState()
     val infoClimaDia by viewModel.infoClimaDia.collectAsState()
     val esAdmin by viewModel.esAdmin.collectAsState()
+    val estadoSincronizacion by viewModel.estadoSincronizacion.collectAsState()
+    val cantidadPendientes by viewModel.cantidadPendientes.collectAsState()
 
     Scaffold(
         floatingActionButton = {
@@ -64,7 +67,17 @@ fun PantallaCatalogo(
         ) {
             Spacer(modifier = Modifier.height(6.dp))
 
-            TarjetaClimaDia(info = infoClimaDia)
+            TarjetaClimaDia(
+                info = infoClimaDia,
+                onClick = { viewModel.cargarClimaActual() }
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            BarraEstadoSync(
+                estadoSincronizacion = estadoSincronizacion,
+                cantidadPendientes = cantidadPendientes
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -273,7 +286,7 @@ fun TarjetaProducto(
             )
 
             Text(
-                text = product.descripcion,
+                text = product.descripcion ?: "Sin descripción",
                 style = MaterialTheme.typography.bodySmall,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

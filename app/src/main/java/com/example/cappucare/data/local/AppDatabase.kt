@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.cappucare.BuildConfig
 import com.example.cappucare.data.mock.MockData
 import com.example.cappucare.data.model.Movimiento
 import com.example.cappucare.data.model.Producto
@@ -13,7 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-@Database(entities = [Producto::class, Movimiento::class], version = 3, exportSchema = false)
+@Database(entities = [Producto::class, Movimiento::class], version = 4, exportSchema = false)
 @TypeConverters(ConvertidoresRoom::class)
 abstract class AppDatabase : RoomDatabase() {
 
@@ -51,17 +52,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
             suspend fun poblarBaseDeDatos(db: AppDatabase) {
+                // Los datos de demostración solo viven en debug y únicamente se
+                // siembran con la base vacía. En release el catálogo real llega
+                // desde la API tras el login.
+                if (!BuildConfig.DEBUG) return
+
                 val productoDao = db.productoDao()
                 val movimientoDao = db.movimientoDao()
 
-                MockData.sampleProducts.forEach { product ->
-                    if (productoDao.obtenerProductoPorId(product.id) == null) {
+                if (productoDao.contarProductos() == 0) {
+                    MockData.sampleProducts.forEach { product ->
                         productoDao.insertarProducto(product)
                     }
                 }
 
-                MockData.sampleMovements.forEach { movement ->
-                    movimientoDao.insertarMovimiento(movement)
+                if (movimientoDao.contarMovimientos() == 0) {
+                    MockData.sampleMovements.forEach { movement ->
+                        movimientoDao.insertarMovimiento(movement)
+                    }
                 }
             }
         }

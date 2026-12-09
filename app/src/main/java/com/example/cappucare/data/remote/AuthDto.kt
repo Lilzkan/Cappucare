@@ -10,6 +10,6 @@ data class LoginRequest(
 data class LoginResponse(
     @SerializedName("token") val token: String?,
     @SerializedName("username") val username: String,
-    @SerializedName("nombreCompleto") val nombreCompleto: String?,
+    @SerializedName("nombre") val nombreCompleto: String?,
     @SerializedName("rol") val rol: String
 )

@@ -10,7 +10,9 @@ import com.example.cappucare.data.remote.ClienteRetrofit
 import com.example.cappucare.data.repository.CappucareRepository
 import com.example.cappucare.data.repository.CredencialesRechazadasException
 import com.example.cappucare.data.repository.SesionExpiradaException
+import com.example.cappucare.ui.utils.FeatureFlags
 import com.example.cappucare.ui.utils.InfoClimaDia
+import com.example.cappucare.ui.utils.SincronizacionFondoWorker
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -18,8 +20,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-private const val INTERVALO_SYNC_MS = 4_000L
-private const val INTERVALO_SYNC_MAX_MS = 60_000L
+private const val INTERVALO_SYNC_MS = 3_000L
+private const val INTERVALO_SYNC_MAX_MS = 30_000L
 private const val INTERVALO_CLIMA_MS = 15 * 60 * 1_000L
 
 class CappucareViewModel(application: Application) : AndroidViewModel(application) {
@@ -48,7 +50,10 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
     val productosFiltrados: StateFlow<List<Producto>>
 
     val cantidadPendientes = MutableStateFlow(0)
-    val estadoSincronizacion = MutableStateFlow("Listo")
+    val estadoSincronizacion = MutableStateFlow("Sincronizando...")
+
+    private var primerFalloTimestamp: Long = 0L
+    private var primeraSincronizacionCompletada: Boolean = false
 
     val infoClimaDia = MutableStateFlow<InfoClimaDia?>(null)
 
@@ -99,8 +104,16 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
             usuarioActual.collectLatest { usuario ->
                 if (usuario == null) {
                     estadoSincronizacion.value = "Sesión cerrada"
+                    primerFalloTimestamp = 0L
+                    primeraSincronizacionCompletada = false
                     return@collectLatest
                 }
+
+                if (!FeatureFlags.ENABLE_REALTIME_POLLING) return@collectLatest
+
+                estadoSincronizacion.value = "Sincronizando..."
+                primeraSincronizacionCompletada = false
+                primerFalloTimestamp = 0L
 
                 var espera = INTERVALO_SYNC_MS
                 while (true) {
@@ -109,13 +122,23 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
                         continue
                     }
 
+                    val esPrimerIntento = !primeraSincronizacionCompletada
                     val exito = try {
-                        sincronizarConBackend()
+                        sincronizarConBackend(silencioso = !esPrimerIntento)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         errorSincronizacion.value = e.localizedMessage ?: "Error de sincronización"
-                        estadoSincronizacion.value = "Sin conexión: ${e.localizedMessage ?: "error"}"
+                        val ahora = System.currentTimeMillis()
+                        if (primerFalloTimestamp == 0L) {
+                            primerFalloTimestamp = ahora
+                        }
+                        val tiempoFallandoMs = ahora - primerFalloTimestamp
+                        if (tiempoFallandoMs >= 9_500L) {
+                            estadoSincronizacion.value = "SIN CONEXIÓN, SALIDAS DE PRODUCTO NO DISPONIBLES"
+                        } else if (tiempoFallandoMs >= 4_500L) {
+                            estadoSincronizacion.value = "Sincronizando..."
+                        }
                         false
                     }
 
@@ -282,6 +305,9 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
                 val resultado = repository.registrarMovimiento(movimiento)
                 actualizarCantidadPendientes()
                 resultado.onSuccess {
+                    if (FeatureFlags.ENABLE_BACKGROUND_SYNC) {
+                        SincronizacionFondoWorker.programarSincronizacionInmediataFondo(getApplication())
+                    }
                     onSuccess()
                 }.onFailure { err ->
                     if (err is SesionExpiradaException) {
@@ -303,16 +329,49 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private suspend fun sincronizarConBackend(): Boolean {
-        estadoSincronizacion.value = "Sincronizando..."
-        val subidos = repository.sincronizarMovimientosPendientes()
+    private suspend fun sincronizarConBackend(silencioso: Boolean = false): Boolean {
+        if (!primeraSincronizacionCompletada || !silencioso) {
+            if (estadoSincronizacion.value != "Sincronizando...") {
+                estadoSincronizacion.value = "Sincronizando..."
+            }
+        }
+
+        try {
+            repository.sincronizarMovimientosPendientes()
+        } catch (e: SesionExpiradaException) {
+            cerrarSesionPorExpiracion()
+            return false
+        } catch (_: Exception) {
+            // Ignorar excepción en intento de sincronización offline silencioso
+        }
+
         val descarga = repository.descargarProductosDeApi()
+        if (descarga.exceptionOrNull() is SesionExpiradaException) {
+            cerrarSesionPorExpiracion()
+            return false
+        }
         val exito = descarga.isSuccess
 
-        estadoSincronizacion.value = if (exito) {
-            "Éxito ($subidos subidos, ${descarga.getOrDefault(0)} descargados)"
+        val ahora = System.currentTimeMillis()
+
+        if (exito) {
+            primerFalloTimestamp = 0L
+            primeraSincronizacionCompletada = true
+            estadoSincronizacion.value = "Sincronizado exitoso"
         } else {
-            "Sin conexión: ${descarga.exceptionOrNull()?.localizedMessage ?: "error desconocido"}"
+            if (primerFalloTimestamp == 0L) {
+                primerFalloTimestamp = ahora
+            }
+            val tiempoFallandoMs = ahora - primerFalloTimestamp
+
+            when {
+                tiempoFallandoMs >= 9_500L -> {
+                    estadoSincronizacion.value = "SIN CONEXIÓN, SALIDAS DE PRODUCTO NO DISPONIBLES"
+                }
+                tiempoFallandoMs >= 4_500L -> {
+                    estadoSincronizacion.value = "Sincronizando..."
+                }
+            }
         }
 
         repository.marcarStockBajoComoVisto(getApplication())

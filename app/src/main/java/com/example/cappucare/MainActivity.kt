@@ -33,7 +33,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.cappucare.config.EstadoApp
 import com.example.cappucare.navigation.NavGraph
 import com.example.cappucare.navigation.Screen
 import com.example.cappucare.navigation.pantallasNavegacionInferior
@@ -60,13 +59,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        EstadoApp.enPrimerPlano = true
         viewModel.enPrimerPlano.value = true
     }
 
     override fun onStop() {
         viewModel.enPrimerPlano.value = false
-        EstadoApp.enPrimerPlano = false
         super.onStop()
     }
 }
@@ -81,6 +78,14 @@ fun MainAppScreen(viewModel: CappucareViewModel = viewModel()) {
 
     val usuarioActual by viewModel.usuarioActual.collectAsState()
     val isBottomBarVisible = usuarioActual != null && pantallasNavegacionInferior.any { it.route == currentRoute }
+
+    LaunchedEffect(usuarioActual, currentRoute) {
+        if (usuarioActual == null && currentRoute != null && currentRoute != Screen.Login.route) {
+            navController.navigate(Screen.Login.route) {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
 
     val requestPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -126,11 +131,9 @@ fun MainAppScreen(viewModel: CappucareViewModel = viewModel()) {
                     if (usuarioActual != null) {
                         IconButton(
                             onClick = {
-                                viewModel.cerrarSesion {
-                                    navController.navigate(Screen.Login.route) {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                }
+                                // La navegación la resuelve el LaunchedEffect que
+                                // observa usuarioActual (misma ruta para logout y expiración).
+                                viewModel.cerrarSesion { }
                             }
                         ) {
                             Icon(

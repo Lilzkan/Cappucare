@@ -16,8 +16,14 @@ object ValidadoresHelper {
     ): ResultadoValidacion {
         val errores = mutableMapOf<String, String>()
 
-        if (id.trim().isEmpty()) {
-            errores["id"] = "El código SKU o identificador es obligatorio."
+        val sku = id.trim()
+        when {
+            sku.isEmpty() ->
+                errores["id"] = "El código SKU o identificador es obligatorio."
+            sku.length > 30 ->
+                errores["id"] = "El SKU no puede superar los 30 caracteres."
+            !sku.matches(Regex("^[A-Za-z0-9_-]+$")) ->
+                errores["id"] = "El SKU solo puede contener letras, números, guion y guion bajo."
         }
 
         if (nombre.trim().length < 3) {

@@ -17,6 +17,9 @@ interface MovimientoDao {
     @Query("SELECT * FROM movimientos WHERE productoId = :productoId ORDER BY fechaHora DESC")
     fun obtenerMovimientosPorProducto(productoId: String): Flow<List<Movimiento>>
 
+    @Query("SELECT COUNT(*) FROM movimientos")
+    suspend fun contarMovimientos(): Int
+
     @Query("SELECT * FROM movimientos WHERE sincronizado = 0")
     suspend fun obtenerMovimientosNoSincronizados(): List<Movimiento>
 

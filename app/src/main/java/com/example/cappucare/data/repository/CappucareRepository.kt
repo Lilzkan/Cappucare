@@ -8,15 +8,19 @@ import com.example.cappucare.data.local.ProductoDao
 import com.example.cappucare.data.model.Movimiento
 import com.example.cappucare.data.model.Producto
 import com.example.cappucare.data.model.TipoMovimiento
+import com.example.cappucare.data.remote.ApiService
 import com.example.cappucare.data.remote.ClienteClimaRetrofit
 import com.example.cappucare.data.remote.ClienteRetrofit
 import com.example.cappucare.data.remote.LoginRequest
 import com.example.cappucare.data.remote.LoginResponse
 import com.example.cappucare.ui.utils.ClimaHelper
+import com.example.cappucare.ui.utils.FeatureFlags
 import com.example.cappucare.ui.utils.InfoClimaDia
 import com.example.cappucare.ui.utils.NotificacionHelper
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +38,8 @@ class SesionExpiradaException : Exception("La sesión ha expirado")
 class CappucareRepository(
     private val productoDao: ProductoDao,
     private val movimientoDao: MovimientoDao,
-    private val db: AppDatabase? = null
+    private val db: AppDatabase? = null,
+    private val api: ApiService = ClienteRetrofit.servicioApi
 ) {
     constructor(db: AppDatabase) : this(db.productoDao(), db.movimientoDao(), db)
 
@@ -68,20 +73,28 @@ class CappucareRepository(
 
         val esSalida = movimiento.tipo == TipoMovimiento.SALIDA
 
+        // Un UUID estable por movimiento permite que el backend descarte
+        // reenvíos duplicados sin volver a tocar el stock.
+        val movimientoConUuid = movimiento.copy(
+            clienteUuid = movimiento.clienteUuid ?: UUID.randomUUID().toString()
+        )
+
         if (esSalida) {
             if (producto.cantidadDisponible < movimiento.cantidad) {
                 return@withContext Result.failure(Exception("La cantidad solicitada excede el stock disponible (${producto.cantidadDisponible})."))
             }
 
             try {
-                val response = ClienteRetrofit.servicioApi.enviarMovimientoRemote(movimiento)
+                val response = api.enviarMovimientoRemote(movimientoConUuid)
                 if (response.isSuccessful) {
                     val nuevaCantidad = producto.cantidadDisponible - movimiento.cantidad
                     val productoActualizado = producto.copy(cantidadDisponible = nuevaCantidad, version = producto.version + 1)
                     productoDao.actualizarProducto(productoActualizado)
-                    val movimientoFinal = movimiento.copy(sincronizado = true)
+                    val movimientoFinal = movimientoConUuid.copy(sincronizado = true)
                     movimientoDao.insertarMovimiento(movimientoFinal)
                     Result.success(Unit)
+                } else if (response.code() == 401 || response.code() == 403) {
+                    Result.failure(SesionExpiradaException())
                 } else {
                     Result.failure(Exception("El servidor rechazó la venta: El stock fue actualizado o consumido por otro dispositivo."))
                 }
@@ -97,7 +110,7 @@ class CappucareRepository(
 
             var fueEnviado = false
             try {
-                val response = ClienteRetrofit.servicioApi.enviarMovimientoRemote(movimiento)
+                val response = api.enviarMovimientoRemote(movimientoConUuid)
                 fueEnviado = response.isSuccessful
             } catch (e: CancellationException) {
                 throw e
@@ -105,7 +118,7 @@ class CappucareRepository(
                 fueEnviado = false
             }
 
-            val movimientoFinal = movimiento.copy(sincronizado = fueEnviado)
+            val movimientoFinal = movimientoConUuid.copy(sincronizado = fueEnviado)
             movimientoDao.insertarMovimiento(movimientoFinal)
             Result.success(Unit)
         }
@@ -117,11 +130,22 @@ class CappucareRepository(
             var exitosos = 0
             for (mov in pendientes) {
                 try {
-                    val resp = ClienteRetrofit.servicioApi.enviarMovimientoRemote(mov)
-                    if (resp.isSuccessful) {
-                        movimientoDao.marcarComoSincronizado(mov.id)
-                        exitosos++
+                    val resp = api.enviarMovimientoRemote(mov)
+                    when {
+                        resp.isSuccessful -> {
+                            movimientoDao.marcarComoSincronizado(mov.id)
+                            exitosos++
+                        }
+                        // Token expirado o sin permisos: hay que volver a autenticarse.
+                        resp.code() == 401 || resp.code() == 403 ->
+                            throw SesionExpiradaException()
+                        // 409 = conflicto de concurrencia (el movimiento NO se aplicó),
+                        // 4xx de validación o 5xx: se conserva pendiente para reintentar.
+                        // El reenvío es seguro porque el movimiento ya lleva su clienteUuid.
+                        else -> Unit
                     }
+                } catch (e: SesionExpiradaException) {
+                    throw e
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
@@ -137,25 +161,27 @@ class CappucareRepository(
 
     suspend fun descargarProductosDeApi(): Result<Int> = withContext(Dispatchers.IO) {
         try {
-            val remotos = ClienteRetrofit.servicioApi.obtenerProductosRemote()
+            val remotos = api.obtenerProductosRemote()
             if (db != null) {
                 db.withTransaction {
-                    for (prod in remotos) {
-                        productoDao.insertarProducto(prod)
-                    }
+                    productoDao.insertarProductos(remotos)
                     val deltas = movimientoDao.obtenerDeltasPendientes()
                     for (d in deltas) {
                         productoDao.ajustarStock(d.productoId, d.delta)
                     }
                 }
             } else {
-                for (prod in remotos) {
-                    productoDao.insertarProducto(prod)
-                }
+                productoDao.insertarProductos(remotos)
             }
             Result.success(remotos.size)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: HttpException) {
+            if (e.code() == 401 || e.code() == 403) {
+                Result.failure(SesionExpiradaException())
+            } else {
+                Result.failure(e)
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -176,7 +202,7 @@ class CappucareRepository(
 
     suspend fun loginRemote(username: String, pass: String): Result<LoginResponse> = withContext(Dispatchers.IO) {
         try {
-            val resp = ClienteRetrofit.servicioApi.loginRemote(LoginRequest(username, pass))
+            val resp = api.loginRemote(LoginRequest(username, pass))
             val body = resp.body()
             when {
                 resp.isSuccessful && body != null -> Result.success(body)

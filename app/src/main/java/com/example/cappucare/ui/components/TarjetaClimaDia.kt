@@ -14,13 +14,16 @@ import com.example.cappucare.ui.utils.InfoClimaDia
 @Composable
 fun TarjetaClimaDia(
     info: InfoClimaDia?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         ),
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier.fillMaxWidth()
     ) {

@@ -25,6 +25,7 @@ fun PantallaLogin(
     viewModel: CappucareViewModel,
     onLoginSuccess: () -> Unit
 ) {
+    val mensajeSesion by viewModel.mensajeSesion.collectAsState()
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var errorMensaje by remember { mutableStateOf<String?>(null) }
@@ -89,20 +90,11 @@ fun PantallaLogin(
                     )
                     SuggestionChip(
                         onClick = {
-                            username = "trabajador1"
-                            password = "work123"
+                            username = "trabajador"
+                            password = "trabajador123"
                             errorMensaje = null
                         },
-                        label = { Text("Bodega 👨‍⚕️", style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SuggestionChip(
-                        onClick = {
-                            username = "trabajador2"
-                            password = "work123"
-                            errorMensaje = null
-                        },
-                        label = { Text("Enfermería 👩‍⚕️", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text("Bodega ️", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -140,7 +132,8 @@ fun PantallaLogin(
                 shape = RoundedCornerShape(16.dp)
             )
 
-            errorMensaje?.let { err ->
+            val mensajeAMostrar = errorMensaje ?: mensajeSesion
+            mensajeAMostrar?.let { err ->
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = err,

@@ -248,7 +248,7 @@ fun PantallaDetalleProducto(
                             )
 
                             Text(
-                                text = currentProduct.descripcion,
+                                text = currentProduct.descripcion ?: "Sin descripción",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

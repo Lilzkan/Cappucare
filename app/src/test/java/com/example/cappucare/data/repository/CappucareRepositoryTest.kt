@@ -6,12 +6,14 @@ import com.example.cappucare.data.model.Categoria
 import com.example.cappucare.data.model.Movimiento
 import com.example.cappucare.data.model.Producto
 import com.example.cappucare.data.model.TipoMovimiento
+import com.example.cappucare.data.remote.ApiService
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import retrofit2.Response
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
@@ -20,11 +22,12 @@ class CappucareRepositoryTest {
 
     private val productoDao: ProductoDao = mockk(relaxed = true)
     private val movimientoDao: MovimientoDao = mockk(relaxed = true)
+    private val api: ApiService = mockk(relaxed = true)
     private lateinit var repository: CappucareRepository
 
     @BeforeEach
     fun setUp() {
-        repository = CappucareRepository(productoDao, movimientoDao)
+        repository = CappucareRepository(productoDao, movimientoDao, api = api)
     }
 
     @Test
@@ -52,6 +55,7 @@ class CappucareRepositoryTest {
         )
 
         coEvery { productoDao.obtenerProductoPorId("MED-101") } returns productoInicial
+        coEvery { api.enviarMovimientoRemote(any()) } returns Response.success(Unit)
 
         val resultado = repository.registrarMovimiento(movimiento)
 
@@ -134,10 +138,12 @@ class CappucareRepositoryTest {
         )
 
         coEvery { movimientoDao.obtenerMovimientosNoSincronizados() } returns listOf(movimientoPendiente)
+        coEvery { api.enviarMovimientoRemote(movimientoPendiente) } returns Response.success(Unit)
 
         val totalSubidos = repository.sincronizarMovimientosPendientes()
 
-        (totalSubidos >= 0).shouldBeTrue()
-        println("La cola offline procesó el intento y sincronizó los registros pendientes.")
+        totalSubidos shouldBe 1
+        coVerify { movimientoDao.marcarComoSincronizado(10L) }
+        println("La cola offline sincronizó exactamente 1 movimiento pendiente.")
     }
 }

@@ -16,3 +16,7 @@
 local.properties
 *.jks
 *.keystore
+# Keystore sin extensión que genera el README
+cappucare-release-key
+app/cappucare-release-key
+repomix-output.*
