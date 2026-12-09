@@ -4,7 +4,7 @@
 
 ---
 
-## 👨‍💻 1. Nombre del Proyecto e Integrantes
+##  1. Nombre del Proyecto e Integrantes
 
 - **Nombre del Proyecto:** Cappucare (Sistema de Gestión e Inventario Clínico)
 - **Asignatura:** Desarrollo de Aplicaciones Móviles (Duoc UC - DSY1105)
@@ -13,7 +13,7 @@
 
 ---
 
-## 🚀 2. Funcionalidades Principales
+##  2. Funcionalidades Principales
 
 1. **Autenticación y Control de Acceso por Perfiles (RBAC):**
    - **Administrador (`ADMIN`):** Gestión total del catálogo (crear, editar, eliminar insumos), visualización del botón `+`, notificaciones y acceso al panel de métricas globales.
@@ -27,7 +27,7 @@
 
 ---
 
-## 📡 3. Endpoints Utilizados
+##  3. Endpoints Utilizados
 
 ### A. API Externa Meteorológica (Open-Meteo)
 - **URL Base:** `https://api.open-meteo.com/`
@@ -51,7 +51,7 @@
 
 ---
 
-## 🛠️ 4. Pasos para Ejecutar el Proyecto
+##  4. Pasos para Ejecutar el Proyecto
 
 ### Requisitos Previos:
 - Android Studio Ladybug (2024.2.1+) o superior.
@@ -82,7 +82,7 @@
 
 ---
 
-## 🔐 5. Firma Digital y Generación de APK
+##  5. Firma Digital y Generación de APK
 
 El proyecto incluye la configuración para la generación de APKs ejecutables firmados para distribución mediante el bloque `signingConfigs` en `app/build.gradle.kts`.
 
