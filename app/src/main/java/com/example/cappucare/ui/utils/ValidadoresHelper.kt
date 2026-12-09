@@ -66,8 +66,19 @@ object ValidadoresHelper {
             errores["cantidad"] = "La cantidad a retirar excede el stock disponible ($stockDisponible)."
         }
 
-        if (motivo.trim().length < 3) {
+        val motivoClean = motivo.trim()
+        if (motivoClean.length < 3) {
             errores["motivo"] = "El motivo debe ser explicativo (mínimo 3 caracteres)."
+        } else if (!esSalida && (motivoClean.contains("Venta", ignoreCase = true) ||
+                    motivoClean.contains("Merma", ignoreCase = true) ||
+                    motivoClean.contains("Vencimiento", ignoreCase = true))) {
+            errores["motivo"] = "El motivo ingresado corresponde a una Salida/Venta y no a una Recepción (INGRESO)."
+        } else if (esSalida && (motivoClean.contains("Recepción", ignoreCase = true) ||
+                    motivoClean.contains("Recepcion", ignoreCase = true) ||
+                    motivoClean.contains("Proveedor", ignoreCase = true) ||
+                    motivoClean.contains("Devolución Cliente", ignoreCase = true) ||
+                    motivoClean.contains("Devolucion Cliente", ignoreCase = true))) {
+            errores["motivo"] = "El motivo ingresado corresponde a una Recepción (INGRESO) y no a un retiro (SALIDA)."
         }
 
         if (usuarioResponsable.trim().isEmpty()) {

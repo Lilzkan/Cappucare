@@ -160,8 +160,19 @@ fun PantallaRegistrarMovimiento(
                 SelectorSquishTipoMovimiento(
                     selectedTipo = tipo,
                     onTipoSelected = { newTipo ->
+                        if (tipo != newTipo) {
+                            val presetsIngreso = listOf("Recepción Proveedor", "Devolución Cliente", "Ajuste Inventario (+)")
+                            val presetsSalida = listOf("Venta a Clínica", "Venta Particular", "Merma / Vencimiento (-)")
+
+                            if (presetsIngreso.contains(motivo) || presetsSalida.contains(motivo) ||
+                                (newTipo == TipoMovimiento.INGRESO && (motivo.contains("Venta", ignoreCase = true) || motivo.contains("Merma", ignoreCase = true))) ||
+                                (newTipo == TipoMovimiento.SALIDA && (motivo.contains("Recepción", ignoreCase = true) || motivo.contains("Recepcion", ignoreCase = true)))) {
+                                motivo = ""
+                            }
+                        }
                         tipo = newTipo
                         if (cantidadError != null) cantidadError = null
+                        if (motivoError != null) motivoError = null
                     }
                 )
 

@@ -42,4 +42,29 @@ class CappucareViewModelTest {
 
         println("[TEST CON EXITO] Los nombres visibles de las categorias medicas corresponden a la interfaz en espanol.")
     }
+
+    @Test
+    @DisplayName("CASO NEGATIVO: Motivo de venta o salida en tipo INGRESO debe ser rechazado")
+    fun `validar movimiento rechaza motivo de venta en ingreso`() {
+        val resultadoValido = com.example.cappucare.ui.utils.ValidadoresHelper.validarMovimiento(
+            cantidadText = "5",
+            motivo = "Recepción Proveedor",
+            usuarioResponsable = "Juan Pérez",
+            stockDisponible = 10,
+            esSalida = false
+        )
+        resultadoValido.esValido shouldBe true
+
+        val resultadoInvalido = com.example.cappucare.ui.utils.ValidadoresHelper.validarMovimiento(
+            cantidadText = "5",
+            motivo = "Venta Particular",
+            usuarioResponsable = "Juan Pérez",
+            stockDisponible = 10,
+            esSalida = false
+        )
+        resultadoInvalido.esValido shouldBe false
+        resultadoInvalido.errores["motivo"].shouldNotBeNull()
+
+        println("[TEST CON EXITO] El validador rechazo correctamente la combinacion contradictoria de INGRESO con motivo Venta Particular.")
+    }
 }
