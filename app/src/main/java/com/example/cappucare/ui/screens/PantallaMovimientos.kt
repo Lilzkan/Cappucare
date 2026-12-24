@@ -133,6 +133,14 @@ fun TarjetaMovimiento(movement: Movimiento) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline
                 )
+                if (movement.rechazado || !movement.sincronizado) {
+                    Text(
+                        text = if (movement.rechazado) "Rechazado por el servidor" else "Pendiente de envío",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
 
             Column(horizontalAlignment = Alignment.End) {

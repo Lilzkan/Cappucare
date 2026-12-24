@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.cappucare.BuildConfig
 import com.example.cappucare.data.mock.MockData
@@ -14,7 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-@Database(entities = [Producto::class, Movimiento::class], version = 4, exportSchema = false)
+@Database(entities = [Producto::class, Movimiento::class], version = 5, exportSchema = false)
 @TypeConverters(ConvertidoresRoom::class)
 abstract class AppDatabase : RoomDatabase() {
 
@@ -25,6 +26,12 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private val MIGRACION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE movimientos ADD COLUMN rechazado INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -32,7 +39,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cappucare_database"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRACION_4_5)
+                    .fallbackToDestructiveMigrationFrom(1, 2, 3)
                     .addCallback(AppDatabaseCallback(context.applicationContext))
                     .build()
                     .also { INSTANCE = it }
@@ -52,9 +60,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
             suspend fun poblarBaseDeDatos(db: AppDatabase) {
-                // Los datos de demostración solo viven en debug y únicamente se
-                // siembran con la base vacía. En release el catálogo real llega
-                // desde la API tras el login.
                 if (!BuildConfig.DEBUG) return
 
                 val productoDao = db.productoDao()

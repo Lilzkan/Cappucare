@@ -1,4 +1,5 @@
 package com.example.cappucare.data.model
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -12,7 +13,7 @@ data class Movimiento(
     val motivo: String,
     val fechaHora: Long = System.currentTimeMillis(),
     val usuarioResponsable: String,
-    /** UUID de idempotencia que espera el backend al registrar movimientos. */
     val clienteUuid: String? = null,
-    val sincronizado: Boolean = true
+    val sincronizado: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val rechazado: Boolean = false
 )

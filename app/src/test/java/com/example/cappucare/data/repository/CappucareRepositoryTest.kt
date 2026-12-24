@@ -61,13 +61,9 @@ class CappucareRepositoryTest {
 
         resultado.isSuccess.shouldBeTrue()
         coVerify {
-            productoDao.actualizarProducto(
-                match { prod ->
-                    prod.cantidadDisponible == 30 && prod.version == 2L
-                }
-            )
+            productoDao.ajustarStock("MED-101", 10)
         }
-        println("[TEST CON EXITO] El ingreso incremento el stock a 30 y la version optimista a 2L.")
+        println("[TEST CON EXITO] El ingreso ajustó el stock sumando 10 unidades.")
     }
 
     @Test

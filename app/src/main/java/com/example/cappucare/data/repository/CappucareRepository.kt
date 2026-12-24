@@ -73,54 +73,67 @@ class CappucareRepository(
 
         val esSalida = movimiento.tipo == TipoMovimiento.SALIDA
 
+        // Un UUID estable por movimiento permite que el backend descarte
+        // reenvíos duplicados sin volver a tocar el stock.
         val movimientoConUuid = movimiento.copy(
             clienteUuid = movimiento.clienteUuid ?: UUID.randomUUID().toString()
         )
 
-        if (esSalida) {
-            if (producto.cantidadDisponible < movimiento.cantidad) {
-                return@withContext Result.failure(Exception("La cantidad solicitada excede el stock disponible (${producto.cantidadDisponible})."))
-            }
+        // Ya quedó guardado (p. ej., se pulsó de nuevo tras rotar la pantalla).
+        if (movimientoDao.contarPorUuid(movimientoConUuid.clienteUuid!!) > 0) {
+            return@withContext Result.success(Unit)
+        }
 
-            try {
-                val response = api.enviarMovimientoRemote(movimientoConUuid)
-                if (response.isSuccessful) {
-                    if (response.code() != 200) {
-                        productoDao.ajustarStock(producto.id, -movimiento.cantidad)
-                    }
-                    val movimientoFinal = movimientoConUuid.copy(sincronizado = true)
-                    movimientoDao.insertarMovimiento(movimientoFinal)
-                    Result.success(Unit)
-                } else if (response.code() == 401 || response.code() == 403) {
-                    Result.failure(SesionExpiradaException())
-                } else {
-                    Result.failure(Exception("El servidor rechazó la venta: El stock fue actualizado o consumido por otro dispositivo."))
+        if (esSalida) {
+            mutexRed.withLock {
+                if (producto.cantidadDisponible < movimiento.cantidad) {
+                    return@withContext Result.failure(Exception("La cantidad solicitada excede el stock disponible (${producto.cantidadDisponible})."))
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Result.failure(Exception("No se pudo confirmar la venta. Revisa tu conexión y vuelve a pulsar Confirmar sin cambiar los datos ni salir de esta pantalla."))
+
+                try {
+                    val response = api.enviarMovimientoRemote(movimientoConUuid)
+                    if (response.isSuccessful) {
+                        // 200 = el servidor ya tenía este UUID: la descarga trae el stock real.
+                        enTransaccion {
+                            if (response.code() != 200) {
+                                productoDao.ajustarStock(producto.id, -movimiento.cantidad)
+                            }
+                            movimientoDao.insertarMovimiento(movimientoConUuid.copy(sincronizado = true))
+                        }
+                        Result.success(Unit)
+                    } else if (response.code() == 401 || response.code() == 403) {
+                        Result.failure(SesionExpiradaException())
+                    } else {
+                        Result.failure(Exception("El servidor rechazó la venta: El stock fue actualizado o consumido por otro dispositivo."))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Result.failure(Exception("No se pudo confirmar la venta. Revisa tu conexión y vuelve a pulsar Confirmar sin cambiar los datos ni salir de esta pantalla."))
+                }
             }
         } else {
-            val nuevaCantidad = producto.cantidadDisponible + movimiento.cantidad
-            val productoActualizado = producto.copy(cantidadDisponible = nuevaCantidad, version = producto.version + 1)
-            productoDao.actualizarProducto(productoActualizado)
-
-            var fueEnviado = false
-            try {
-                val response = api.enviarMovimientoRemote(movimientoConUuid)
-                fueEnviado = response.isSuccessful
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                fueEnviado = false
+            // Primero se guarda como pendiente, junto con el stock: si la app se
+            // cierra durante el envío, el ingreso no se pierde.
+            val idLocal = enTransaccion {
+                productoDao.ajustarStock(producto.id, movimiento.cantidad)
+                movimientoDao.insertarMovimiento(movimientoConUuid.copy(sincronizado = false))
             }
-
-            val movimientoFinal = movimientoConUuid.copy(sincronizado = fueEnviado)
-            movimientoDao.insertarMovimiento(movimientoFinal)
-            Result.success(Unit)
+            try {
+                sincronizarMovimientosPendientes()
+            } catch (_: SesionExpiradaException) {
+                // Queda pendiente; el ciclo de sincronización cerrará la sesión.
+            }
+            if (movimientoDao.estaRechazado(idLocal)) {
+                Result.failure(Exception("El servidor rechazó el ingreso. Revisa los datos."))
+            } else {
+                Result.success(Unit)
+            }
         }
     }
+
+    private suspend fun <T> enTransaccion(bloque: suspend () -> T): T =
+        if (db != null) db.withTransaction { bloque() } else bloque()
 
     suspend fun sincronizarMovimientosPendientes(): Int = withContext(Dispatchers.IO) {
         mutexRed.withLock {
@@ -134,10 +147,16 @@ class CappucareRepository(
                             movimientoDao.marcarComoSincronizado(mov.id)
                             exitosos++
                         }
+                        // Token expirado o sin permisos: hay que volver a autenticarse.
                         resp.code() == 401 || resp.code() == 403 ->
                             throw SesionExpiradaException()
-                        // 409 = conflicto de concurrencia (el movimiento NO se aplicó),
-                        // 4xx de validación o 5xx: se conserva pendiente para reintentar.
+                        // 400 = validación o stock insuficiente: reintentar no sirve.
+                        resp.code() == 400 -> enTransaccion {
+                            movimientoDao.marcarComoRechazado(mov.id)
+                            val delta = if (mov.tipo == TipoMovimiento.INGRESO) mov.cantidad else -mov.cantidad
+                            productoDao.ajustarStock(mov.productoId, -delta)
+                        }
+                        // 404, 409 o 5xx: se conserva pendiente para reintentar.
                         // El reenvío es seguro porque el movimiento ya lleva su clienteUuid.
                         else -> Unit
                     }
@@ -146,8 +165,10 @@ class CappucareRepository(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
+                    // Sin red: no tiene sentido intentar el resto en este ciclo.
                     break
                 } catch (_: Exception) {
+                    // Error no relacionado con la red: se reintenta en el próximo ciclo.
                 }
             }
             exitosos
@@ -162,6 +183,8 @@ class CappucareRepository(
                 if (db != null) {
                     db.withTransaction {
                         productoDao.insertarProductos(remotos)
+                        // Solo se reaplican deltas a productos que esta descarga sobrescribió.
+                        // A los demás se les volvería a sumar en cada ciclo.
                         val idsRemotos = remotos.map { it.id }.toSet()
                         val deltas = movimientoDao.obtenerDeltasPendientes()
                             .filter { it.productoId in idsRemotos }
