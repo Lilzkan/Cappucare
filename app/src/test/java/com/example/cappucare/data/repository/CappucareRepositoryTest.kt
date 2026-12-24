@@ -7,6 +7,7 @@ import com.example.cappucare.data.model.Movimiento
 import com.example.cappucare.data.model.Producto
 import com.example.cappucare.data.model.TipoMovimiento
 import com.example.cappucare.data.remote.ApiService
+import com.example.cappucare.data.remote.LoginResponse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -27,12 +28,12 @@ class CappucareRepositoryTest {
 
     @BeforeEach
     fun setUp() {
-        repository = CappucareRepository(productoDao, movimientoDao, api = api)
+        repository = CappucareRepository(productoDao, movimientoDao, db = null, api = api)
     }
 
     @Test
-    @DisplayName("POSITIVO: Registrar ingreso incrementa el stock del producto y la versión optimista")
-    fun `registrar movimiento de ingreso actualiza stock y version`() = runTest {
+    @DisplayName("POSITIVO: Registrar ingreso incrementa el stock del producto")
+    fun `registrar movimiento de ingreso actualiza stock`() = runTest {
         val productoInicial = Producto(
             id = "MED-101",
             nombre = "Mascarilla N95",
@@ -55,6 +56,7 @@ class CappucareRepositoryTest {
         )
 
         coEvery { productoDao.obtenerProductoPorId("MED-101") } returns productoInicial
+        coEvery { movimientoDao.contarPorUuid(any()) } returns 0
         coEvery { api.enviarMovimientoRemote(any()) } returns Response.success(Unit)
 
         val resultado = repository.registrarMovimiento(movimiento)
@@ -64,6 +66,41 @@ class CappucareRepositoryTest {
             productoDao.ajustarStock("MED-101", 10)
         }
         println("[TEST CON EXITO] El ingreso ajustó el stock sumando 10 unidades.")
+    }
+
+    @Test
+    @DisplayName("IDEMPOTENCIA: Si ya existe un movimiento con el mismo clienteUuid, retorna éxito de inmediato")
+    fun `registrar movimiento con uuid duplicado retorna exito sin tocar stock`() = runTest {
+        val productoInicial = Producto(
+            id = "MED-101",
+            nombre = "Mascarilla N95",
+            descripcion = "Mascarilla",
+            categoria = Categoria.PROTECCION,
+            cantidadDisponible = 20,
+            unidadMedida = "Caja",
+            stockMinimo = 10,
+            ubicacion = "Estante A-1"
+        )
+
+        val movimiento = Movimiento(
+            productoId = "MED-101",
+            productoNombre = "Mascarilla N95",
+            tipo = TipoMovimiento.SALIDA,
+            cantidad = 5,
+            motivo = "Venta Particular",
+            usuarioResponsable = "Tester",
+            clienteUuid = "uuid-duplicado-123"
+        )
+
+        coEvery { productoDao.obtenerProductoPorId("MED-101") } returns productoInicial
+        coEvery { movimientoDao.contarPorUuid("uuid-duplicado-123") } returns 1
+
+        val resultado = repository.registrarMovimiento(movimiento)
+
+        resultado.isSuccess.shouldBeTrue()
+        coVerify(exactly = 0) { api.enviarMovimientoRemote(any()) }
+        coVerify(exactly = 0) { productoDao.ajustarStock(any(), any()) }
+        println("[TEST CON EXITO] El mecanismo de idempotencia evito duplicar la transaccion.")
     }
 
     @Test
@@ -91,6 +128,7 @@ class CappucareRepositoryTest {
         )
 
         coEvery { productoDao.obtenerProductoPorId("MED-103") } returns productoInicial
+        coEvery { movimientoDao.contarPorUuid(any()) } returns 0
 
         val resultado = repository.registrarMovimiento(movimientoSalidaExcesiva)
 
@@ -141,5 +179,30 @@ class CappucareRepositoryTest {
         totalSubidos shouldBe 1
         coVerify { movimientoDao.marcarComoSincronizado(10L) }
         println("La cola offline sincronizó exactamente 1 movimiento pendiente.")
+    }
+
+    @Test
+    @DisplayName("LOGIN: Credenciales correctas retornan éxito con datos de usuario")
+    fun `login remoto exitoso retorna token y datos`() = runTest {
+        val loginResponse = LoginResponse(token = "jwt_mock_token", username = "admin", nombreCompleto = "Admin", rol = "ADMIN")
+        coEvery { api.loginRemote(any()) } returns Response.success(loginResponse)
+
+        val resultado = repository.loginRemote("admin", "admin123")
+
+        resultado.isSuccess.shouldBeTrue()
+        resultado.getOrNull()?.token shouldBe "jwt_mock_token"
+        println("[TEST CON EXITO] El inicio de sesion remoto autentico correctamente.")
+    }
+
+    @Test
+    @DisplayName("LOGIN: Credenciales incorrectas (401) lanzan CredencialesRechazadasException")
+    fun `login remoto con 401 lanza excepcion de credenciales rechazadas`() = runTest {
+        coEvery { api.loginRemote(any()) } returns Response.error(401, okhttp3.ResponseBody.create(null, ""))
+
+        val resultado = repository.loginRemote("admin", "bad_pass")
+
+        resultado.isFailure.shouldBeTrue()
+        resultado.exceptionOrNull() shouldBe CredencialesRechazadasException(401)
+        println("[CASO DE ERROR DETECTADO] El servidor rechazo las credenciales con codigo HTTP 401.")
     }
 }
