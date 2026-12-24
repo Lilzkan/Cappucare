@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,6 +30,7 @@ import com.example.cappucare.ui.utils.NotificacionHelper
 import com.example.cappucare.ui.utils.ValidadoresHelper
 import com.example.cappucare.ui.utils.VibradorHelper
 import com.example.cappucare.ui.viewmodel.CappucareViewModel
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,16 +45,20 @@ fun PantallaRegistrarMovimiento(
     val usuarioActual by viewModel.usuarioActual.collectAsState()
 
     var product by remember { mutableStateOf<Producto?>(null) }
-    var tipo by remember {
+    var tipo by rememberSaveable {
         mutableStateOf(
             if (initialTipoStr == TipoMovimiento.SALIDA.name) TipoMovimiento.SALIDA else TipoMovimiento.INGRESO
         )
     }
 
-    var cantidadText by remember { mutableStateOf("") }
-    var motivo by remember { mutableStateOf("") }
+    var cantidadText by rememberSaveable { mutableStateOf("") }
+    var motivo by rememberSaveable { mutableStateOf("") }
     var usuarioResponsable by remember(usuarioActual) {
         mutableStateOf(usuarioActual?.nombreCompleto ?: "")
+    }
+
+    val clienteUuid = rememberSaveable(productId, tipo, cantidadText, motivo) {
+        UUID.randomUUID().toString()
     }
 
     var cantidadError by remember { mutableStateOf<String?>(null) }
@@ -289,6 +295,7 @@ fun PantallaRegistrarMovimiento(
                                 tipo = tipo,
                                 cantidad = cantidadVal,
                                 motivo = motivo,
+                                clienteUuid = clienteUuid,
                                 onSuccess = {
                                     VibradorHelper.vibrarSuave(context)
                                     showSuccessDialog = true

@@ -276,6 +276,7 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
         tipo: TipoMovimiento,
         cantidad: Int,
         motivo: String,
+        clienteUuid: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -299,7 +300,8 @@ class CappucareViewModel(application: Application) : AndroidViewModel(applicatio
                     cantidad = cantidad,
                     motivo = motivo.trim(),
                     fechaHora = System.currentTimeMillis(),
-                    usuarioResponsable = responsable.trim()
+                    usuarioResponsable = responsable.trim(),
+                    clienteUuid = clienteUuid
                 )
 
                 val resultado = repository.registrarMovimiento(movimiento)

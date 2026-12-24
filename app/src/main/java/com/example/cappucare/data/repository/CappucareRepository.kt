@@ -73,8 +73,6 @@ class CappucareRepository(
 
         val esSalida = movimiento.tipo == TipoMovimiento.SALIDA
 
-        // Un UUID estable por movimiento permite que el backend descarte
-        // reenvíos duplicados sin volver a tocar el stock.
         val movimientoConUuid = movimiento.copy(
             clienteUuid = movimiento.clienteUuid ?: UUID.randomUUID().toString()
         )
@@ -87,7 +85,6 @@ class CappucareRepository(
             try {
                 val response = api.enviarMovimientoRemote(movimientoConUuid)
                 if (response.isSuccessful) {
-                    // 200 = el servidor ya tenía este UUID: la descarga trae el stock real.
                     if (response.code() != 200) {
                         productoDao.ajustarStock(producto.id, -movimiento.cantidad)
                     }
@@ -137,7 +134,6 @@ class CappucareRepository(
                             movimientoDao.marcarComoSincronizado(mov.id)
                             exitosos++
                         }
-                        // Token expirado o sin permisos: hay que volver a autenticarse.
                         resp.code() == 401 || resp.code() == 403 ->
                             throw SesionExpiradaException()
                         // 409 = conflicto de concurrencia (el movimiento NO se aplicó),
@@ -150,10 +146,8 @@ class CappucareRepository(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
-                    // Sin red: no tiene sentido intentar el resto en este ciclo.
                     break
                 } catch (_: Exception) {
-                    // Error no relacionado con la red: se reintenta en el próximo ciclo.
                 }
             }
             exitosos
@@ -168,8 +162,6 @@ class CappucareRepository(
                 if (db != null) {
                     db.withTransaction {
                         productoDao.insertarProductos(remotos)
-                        // Solo se reaplican deltas a productos que esta descarga sobrescribió.
-                        // A los demás se les volvería a sumar en cada ciclo.
                         val idsRemotos = remotos.map { it.id }.toSet()
                         val deltas = movimientoDao.obtenerDeltasPendientes()
                             .filter { it.productoId in idsRemotos }
