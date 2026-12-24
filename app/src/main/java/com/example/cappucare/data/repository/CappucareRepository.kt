@@ -87,9 +87,10 @@ class CappucareRepository(
             try {
                 val response = api.enviarMovimientoRemote(movimientoConUuid)
                 if (response.isSuccessful) {
-                    val nuevaCantidad = producto.cantidadDisponible - movimiento.cantidad
-                    val productoActualizado = producto.copy(cantidadDisponible = nuevaCantidad, version = producto.version + 1)
-                    productoDao.actualizarProducto(productoActualizado)
+                    // 200 = el servidor ya tenía este UUID: la descarga trae el stock real.
+                    if (response.code() != 200) {
+                        productoDao.ajustarStock(producto.id, -movimiento.cantidad)
+                    }
                     val movimientoFinal = movimientoConUuid.copy(sincronizado = true)
                     movimientoDao.insertarMovimiento(movimientoFinal)
                     Result.success(Unit)
@@ -101,7 +102,7 @@ class CappucareRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                Result.failure(Exception("Requerida conexión a internet para realizar ventas en tiempo real y evitar descuadres de stock."))
+                Result.failure(Exception("No se pudo confirmar la venta. Revisa tu conexión y vuelve a pulsar Confirmar sin cambiar los datos ni salir de esta pantalla."))
             }
         } else {
             val nuevaCantidad = producto.cantidadDisponible + movimiento.cantidad
@@ -160,30 +161,37 @@ class CappucareRepository(
     }
 
     suspend fun descargarProductosDeApi(): Result<Int> = withContext(Dispatchers.IO) {
-        try {
-            val remotos = api.obtenerProductosRemote()
-            if (db != null) {
-                db.withTransaction {
-                    productoDao.insertarProductos(remotos)
-                    val deltas = movimientoDao.obtenerDeltasPendientes()
-                    for (d in deltas) {
-                        productoDao.ajustarStock(d.productoId, d.delta)
+        // Mismo candado que la sincronización, para que no se crucen.
+        mutexRed.withLock {
+            try {
+                val remotos = api.obtenerProductosRemote()
+                if (db != null) {
+                    db.withTransaction {
+                        productoDao.insertarProductos(remotos)
+                        // Solo se reaplican deltas a productos que esta descarga sobrescribió.
+                        // A los demás se les volvería a sumar en cada ciclo.
+                        val idsRemotos = remotos.map { it.id }.toSet()
+                        val deltas = movimientoDao.obtenerDeltasPendientes()
+                            .filter { it.productoId in idsRemotos }
+                        for (d in deltas) {
+                            productoDao.ajustarStock(d.productoId, d.delta)
+                        }
                     }
+                } else {
+                    productoDao.insertarProductos(remotos)
                 }
-            } else {
-                productoDao.insertarProductos(remotos)
-            }
-            Result.success(remotos.size)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: HttpException) {
-            if (e.code() == 401 || e.code() == 403) {
-                Result.failure(SesionExpiradaException())
-            } else {
+                Result.success(remotos.size)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                if (e.code() == 401 || e.code() == 403) {
+                    Result.failure(SesionExpiradaException())
+                } else {
+                    Result.failure(e)
+                }
+            } catch (e: Exception) {
                 Result.failure(e)
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 
